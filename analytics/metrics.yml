@@ -1,0 +1,85 @@
+# Fallback metric registry used if MetricFlow cannot be queried.
+# The tool interface stays the same either way.
+metrics:
+  billable_units:
+    name: billable_units
+    description: "Total units billed: the sum of usage event units in the selected period."
+    allowed_dimensions: [tenant, customer, agent, event_type, plan, day, month]
+    sql: |
+      SELECT {group_select}
+             SUM(units) AS value
+      FROM fct_usage
+      WHERE tenant_id = ?
+        AND event_date >= ?
+        AND event_date <= ?
+        {filters}
+      {group_by}
+      {order_by}
+      {limit}
+  billable_amount:
+    name: billable_amount
+    description: "Total billed amount in dollars: units multiplied by the rate-card price effective at event time."
+    allowed_dimensions: [tenant, customer, agent, event_type, plan, day, month]
+    sql: |
+      SELECT {group_select}
+             SUM(billable_amount) AS value
+      FROM fct_usage
+      WHERE tenant_id = ?
+        AND event_date >= ?
+        AND event_date <= ?
+        {filters}
+      {group_by}
+      {order_by}
+      {limit}
+  active_agents:
+    name: active_agents
+    description: "Distinct agents with at least one usage event in the selected period."
+    allowed_dimensions: [tenant, customer, event_type, plan, day, month]
+    sql: |
+      SELECT {group_select}
+             COUNT(DISTINCT agent_id) AS value
+      FROM fct_usage
+      WHERE tenant_id = ?
+        AND event_date >= ?
+        AND event_date <= ?
+        {filters}
+      {group_by}
+      {order_by}
+      {limit}
+  avg_amount_per_agent:
+    name: avg_amount_per_agent
+    description: "Billable amount divided by active agents: total billed dollars divided by the distinct agents with at least one event in the period."
+    allowed_dimensions: [tenant, customer, event_type, plan, day, month]
+    sql: |
+      SELECT {group_select}
+             SUM(billable_amount) / NULLIF(COUNT(DISTINCT agent_id), 0) AS value
+      FROM fct_usage
+      WHERE tenant_id = ?
+        AND event_date >= ?
+        AND event_date <= ?
+        {filters}
+      {group_by}
+      {order_by}
+      {limit}
+  usage_growth_mom:
+    name: usage_growth_mom
+    description: "Month over month change in billable units: this month's units minus the previous month's units, divided by the previous month's units."
+    allowed_dimensions: [tenant, customer, event_type, plan, month]
+    sql: |
+      WITH monthly AS (
+        SELECT date_trunc('month', event_date) AS month,
+               {inner_group}
+               SUM(units) AS units
+        FROM fct_usage
+        WHERE tenant_id = ?
+          AND event_date >= ?
+          AND event_date <= ?
+          {filters}
+        GROUP BY 1 {inner_group_by}
+      )
+      SELECT {group_select}
+             (units - LAG(units) OVER (PARTITION BY {lag_partition} ORDER BY month))
+             / NULLIF(LAG(units) OVER (PARTITION BY {lag_partition} ORDER BY month), 0) AS value
+      FROM monthly
+      {order_by}
+      {limit}

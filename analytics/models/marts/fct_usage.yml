@@ -1,0 +1,83 @@
+models:
+  - name: fct_usage
+    description: Usage events priced with the rate card effective at event time.
+    semantic_model:
+      enabled: true
+      name: usage
+    agg_time_dimension: event_date
+    columns:
+      - name: event_id
+        description: Unique usage event id.
+        entity:
+          type: primary
+          name: event
+      - name: tenant_id
+        description: Tenant that owns the event.
+        entity:
+          type: foreign
+          name: tenant
+      - name: customer_id
+        description: Customer that generated the event.
+        entity:
+          type: foreign
+          name: customer
+      - name: agent_id
+        description: Agent that generated the event.
+        entity:
+          type: foreign
+          name: agent
+      - name: event_date
+        description: Calendar date of the event.
+        granularity: day
+        dimension:
+          type: time
+          name: event_date
+      - name: event_type
+        description: agent_run, tool_call, or llm_tokens.
+        dimension:
+          type: categorical
+      - name: plan
+        description: starter, growth, or enterprise.
+        dimension:
+          type: categorical
+      - name: units
+        description: Billable units on the event.
+      - name: billable_amount
+        description: Units times the effective rate-card price.
+    metrics:
+      - name: billable_units
+        description: "Total units billed: the sum of usage event units in the selected period."
+        type: simple
+        label: Billable units
+        agg: sum
+        expr: units
+      - name: billable_amount
+        description: "Total billed amount in dollars: units multiplied by the rate-card price effective at event time."
+        type: simple
+        label: Billable amount
+        agg: sum
+        expr: billable_amount
+      - name: active_agents
+        description: "Distinct agents with at least one usage event in the selected period."
+        type: simple
+        label: Active agents
+        agg: count_distinct
+        expr: agent_id
+
+metrics:
+  - name: avg_amount_per_agent
+    description: "Billable amount divided by active agents: total billed dollars divided by the distinct agents with at least one event in the period."
+    type: ratio
+    label: Average amount per agent
+    numerator: billable_amount
+    denominator: active_agents
+  - name: usage_growth_mom
+    description: "Month over month change in billable units: this month's units minus the previous month's units, divided by the previous month's units."
+    type: derived
+    label: Usage growth month over month
+    expr: (billable_units - billable_units_prev) / billable_units_prev
+    input_metrics:
+      - name: billable_units
+      - name: billable_units
+        alias: billable_units_prev
+        offset_window: 1 month

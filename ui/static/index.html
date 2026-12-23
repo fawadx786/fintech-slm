@@ -1,0 +1,1343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SLM router tester</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --panel: #fffdf8;
+      --ink: #1d2430;
+      --muted: #5d6775;
+      --line: #d9d1c3;
+      --accent: #0f5f6b;
+      --accent-soft: #e4f1f2;
+      --warn: #8a4b12;
+      --warn-soft: #f8ead8;
+      --bad: #8d2f2f;
+      --user: #eef3f8;
+      --tool: #f7f3ea;
+      --shadow: 0 10px 30px rgba(29, 36, 48, 0.06);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; }
+    body {
+      font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+    }
+    .shell {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      height: 100%;
+      min-height: 0;
+    }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      align-items: center;
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--line);
+      background: var(--panel);
+    }
+    .tabs { display: flex; gap: 8px; }
+    button.tab {
+      font: inherit;
+      cursor: pointer;
+      border: 1px solid var(--line);
+      background: white;
+      border-radius: 999px;
+      padding: 6px 14px;
+    }
+    button.tab.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: white;
+    }
+    .access { font-size: 12px; color: var(--muted); text-align: right; }
+    .access a { color: var(--accent); }
+    .view { display: none; min-height: 0; overflow: hidden; }
+    .view.active { display: grid; }
+    .app {
+      grid-template-columns: minmax(260px, 340px) 1fr;
+      min-height: 0;
+    }
+    aside {
+      border-right: 1px solid var(--line);
+      background: #efeae1;
+      padding: 20px 16px 28px;
+      overflow: auto;
+      min-height: 0;
+    }
+    main {
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      min-height: 0;
+      height: 100%;
+    }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    h2 { font-size: 13px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin: 22px 0 10px; }
+    p { margin: 0; }
+    .sub { color: var(--muted); font-size: 13px; line-height: 1.4; }
+    .status {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      margin-top: 12px;
+      font-size: 13px;
+    }
+    .dot {
+      width: 9px; height: 9px; border-radius: 50%;
+      background: var(--bad);
+    }
+    .dot.ready { background: #2d7a46; }
+    .flow, .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 10px;
+      box-shadow: var(--shadow);
+    }
+    .flow h3, .card h3 { margin: 0 0 4px; font-size: 15px; }
+    .tool {
+      display: inline-block;
+      font-size: 11px;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border-radius: 999px;
+      padding: 2px 8px;
+      margin-bottom: 8px;
+    }
+    .flow p, .card p { color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+    .chips { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+    button.chip, button.ghost, button.send, button.seq {
+      font: inherit;
+      cursor: pointer;
+    }
+    button.chip {
+      text-align: left;
+      border: 1px solid var(--line);
+      background: #fff;
+      border-radius: 8px;
+      padding: 7px 9px;
+      color: var(--ink);
+      font-size: 12.5px;
+    }
+    button.chip:hover, button.seq:hover { border-color: var(--accent); }
+    button.seq {
+      margin-top: 8px;
+      border: 0;
+      background: var(--accent);
+      color: white;
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+    header.bar {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      align-items: center;
+      padding: 16px 22px;
+      border-bottom: 1px solid var(--line);
+      background: var(--panel);
+    }
+    .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    label { font-size: 12px; color: var(--muted); }
+    select, textarea, input {
+      font: inherit;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: white;
+      color: var(--ink);
+    }
+    select, input { padding: 6px 8px; }
+    button.ghost {
+      border: 1px solid var(--line);
+      background: white;
+      border-radius: 8px;
+      padding: 6px 10px;
+    }
+    #transcript {
+      overflow: auto;
+      min-height: 0;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .empty {
+      margin: auto;
+      max-width: 460px;
+      text-align: center;
+      color: var(--muted);
+    }
+    .turn { display: flex; flex-direction: column; gap: 8px; }
+    .bubble {
+      max-width: 860px;
+      border-radius: 14px;
+      padding: 12px 14px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+    }
+    .user { align-self: flex-end; background: var(--user); }
+    .assistant { align-self: flex-start; background: var(--panel); border: 1px solid var(--line); }
+    .meta { font-size: 12px; color: var(--muted); }
+    .toolcard {
+      align-self: flex-start;
+      width: min(860px, 100%);
+      background: var(--tool);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+    .toolcard strong { font-size: 13px; }
+    pre {
+      margin: 8px 0 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 12px;
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+    }
+    .error { background: #f8e6e6; color: var(--bad); }
+    form.composer {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 10px;
+      padding: 14px 22px 18px;
+      border-top: 1px solid var(--line);
+      background: var(--panel);
+    }
+    form.composer > div {
+      min-width: 0;
+    }
+    textarea {
+      display: block;
+      width: 100%;
+      min-height: 72px;
+      resize: vertical;
+      padding: 10px 12px;
+    }
+    button.send {
+      border: 0;
+      background: var(--accent);
+      color: white;
+      border-radius: 10px;
+      padding: 0 18px;
+      min-width: 96px;
+    }
+    button.send:disabled { opacity: 0.55; cursor: wait; }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 8px; }
+    .metrics { font-size: 12px; color: var(--muted); line-height: 1.45; }
+    .opcard {
+      align-self: stretch;
+      background: #f3f7f7;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+    .opcard strong { font-size: 13px; }
+    .main-top { min-width: 0; }
+    .quote-banner {
+      display: none;
+      margin: 0;
+      padding: 10px 22px;
+      background: var(--warn-soft);
+      color: var(--warn);
+      border-bottom: 1px solid var(--line);
+      font-size: 13px;
+    }
+    .quote-banner.active { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+    .data {
+      grid-template-columns: minmax(260px, 320px) 1fr;
+      min-height: 0;
+    }
+    .data-main {
+      display: grid;
+      grid-template-rows: auto auto minmax(0, 1fr) auto;
+      min-height: 0;
+      height: 100%;
+      overflow: hidden;
+    }
+    .data-body {
+      min-height: 0;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 14px 22px;
+      border-bottom: 1px solid var(--line);
+      background: var(--panel);
+    }
+    .filters label { display: flex; flex-direction: column; gap: 4px; }
+    .summaries {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 14px 22px 0;
+    }
+    .stat {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px 12px;
+      min-width: 140px;
+    }
+    .stat strong { display: block; font-size: 18px; }
+    .stat span { color: var(--muted); font-size: 12px; }
+    .table-wrap {
+      overflow: auto;
+      min-height: 0;
+      flex: 1;
+      padding: 14px 22px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--panel);
+      font-size: 12.5px;
+    }
+    th, td {
+      border-bottom: 1px solid var(--line);
+      padding: 7px 8px;
+      text-align: left;
+      white-space: nowrap;
+    }
+    th { position: sticky; top: 0; background: #f7f1e6; }
+    .pager {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 22px 16px;
+      border-top: 1px solid var(--line);
+      background: var(--panel);
+    }
+    .note {
+      margin: 0 22px;
+      padding: 10px 12px;
+      background: var(--warn-soft);
+      color: var(--warn);
+      border-radius: 8px;
+      font-size: 13px;
+    }
+    .view.arch.active {
+      display: block;
+      overflow: auto;
+    }
+    .arch-page {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 22px 22px 40px;
+    }
+    .arch-page h1 { margin-bottom: 6px; }
+    .arch-status {
+      margin: 14px 0 22px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .arch-section { margin-top: 28px; }
+    .arch-section h2 { margin-top: 0; }
+    .arch-diagram {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: auto;
+      padding: 8px;
+    }
+    .arch-diagram svg {
+      display: block;
+      width: 100%;
+      max-width: 100%;
+      height: auto;
+    }
+    .arch-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      margin: 10px 0 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .arch-legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .arch-swatch {
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      border: 1px solid var(--line);
+      display: inline-block;
+    }
+    .arch-swatch.live { background: #dcefe3; }
+    .arch-swatch.mock { background: #f8ead8; }
+    .arch-swatch.model { background: #e4f1f2; }
+    .arch-layers {
+      display: grid;
+      gap: 10px;
+    }
+    .arch-layer {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px;
+    }
+    .arch-layer h3 {
+      margin: 0 0 10px;
+      font-size: 13px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .arch-nodes {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .arch-node {
+      background: #f7f3ea;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 8px 10px;
+      min-width: 140px;
+    }
+    .arch-node strong { display: block; font-size: 13px; }
+    .arch-node span { color: var(--muted); font-size: 12px; }
+    .arch-arrow {
+      text-align: center;
+      color: var(--muted);
+      font-size: 18px;
+      line-height: 1;
+    }
+    .arch-steps, .arch-rules {
+      margin: 0;
+      padding-left: 20px;
+      color: var(--ink);
+      line-height: 1.5;
+    }
+    .arch-steps li, .arch-rules li { margin: 0 0 8px; }
+    .arch-table-wrap { overflow: auto; }
+    .arch-table-wrap table { white-space: normal; }
+    .arch-table-wrap td { white-space: normal; vertical-align: top; }
+    .kind-live { color: #2d7a46; font-weight: 600; }
+    .kind-mock { color: var(--warn); font-weight: 600; }
+    .session-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 720px) {
+      .app, .data { grid-template-columns: 1fr; grid-template-rows: 42vh 1fr; }
+      aside { border-right: 0; border-bottom: 1px solid var(--line); }
+      main, .data-main { min-height: 0; }
+      .topbar { flex-direction: column; align-items: flex-start; }
+      .access { text-align: left; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="topbar">
+      <div class="tabs">
+        <button class="tab active" id="tabTester" type="button">Tester</button>
+        <button class="tab" id="tabArch" type="button">Architecture</button>
+        <button class="tab" id="tabData" type="button">Datastore</button>
+      </div>
+      <div class="access" id="accessUrls">Listening on all interfaces, port 8501</div>
+    </div>
+
+    <div class="view active app" id="testerView">
+      <aside>
+        <h1>Supported flows</h1>
+        <p class="sub">Click a suggested input to fill the box. Quote and topic-switch flows are multi-turn: send the lines in order, or use Fill sequence.</p>
+        <div class="status"><span id="statusDot" class="dot"></span><span id="statusText">Checking model server…</span></div>
+        <h2>Flows</h2>
+        <div id="flows"></div>
+        <h2>Governed metrics</h2>
+        <div id="metrics" class="metrics">Loading catalog…</div>
+        <h2>Operations</h2>
+        <div id="operations" class="metrics">Loading operations…</div>
+      </aside>
+      <main>
+        <div class="main-top">
+          <header class="bar">
+            <div>
+              <h1>Response window</h1>
+              <p class="sub" id="sessionLabel">Session starting…</p>
+            </div>
+            <div class="controls">
+              <label for="tenant">Tenant</label>
+              <select id="tenant"></select>
+              <button class="ghost" id="cancelQuote" type="button" hidden>Cancel quote</button>
+              <button class="ghost" id="newSession" type="button">New session</button>
+            </div>
+          </header>
+          <div class="quote-banner" id="quoteBanner">
+            <span>Quote session is active. Answer the agent, type cancel, or use Cancel quote to return to the main router.</span>
+            <button class="ghost" id="cancelQuoteBanner" type="button">Cancel quote</button>
+          </div>
+        </div>
+        <div id="transcript">
+          <div class="empty">Pick a suggested input or type your own. The router reply, tool calls, and governed results will show up here.</div>
+        </div>
+        <form class="composer" id="composer">
+          <div>
+            <textarea id="message" placeholder="Type a request, or click a suggested input on the left."></textarea>
+            <div class="hint">Enter sends. Shift+Enter adds a new line. Each turn lists the session, model, and tool steps. During a quote, type cancel or use Cancel quote.</div>
+          </div>
+          <button class="send" id="send" type="submit">Send</button>
+        </form>
+      </main>
+    </div>
+
+    <div class="view data" id="dataView">
+      <aside>
+        <h1>Datastore</h1>
+        <p class="sub">Browse the rows behind the suggested requests. Query data and billing metrics use separate stores.</p>
+        <h2>Stores</h2>
+        <div id="storeCards"></div>
+        <h2>Lookups</h2>
+        <div class="chips" id="presetChips"></div>
+      </aside>
+      <div class="data-main">
+        <header class="bar">
+          <div>
+            <h1 id="dataTitle">Table explorer</h1>
+            <p class="sub" id="dataSubtitle">Pick a store, table, and filters.</p>
+          </div>
+        </header>
+        <div class="filters" id="filterBar"></div>
+        <div class="data-body">
+          <div class="note" id="dataNote" hidden></div>
+          <div class="summaries" id="summaries"></div>
+          <div class="table-wrap">
+            <table>
+              <thead id="dataHead"></thead>
+              <tbody id="dataBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="pager">
+          <span id="pageLabel">No rows loaded</span>
+          <div class="controls">
+            <button class="ghost" id="prevPage" type="button">Previous</button>
+            <button class="ghost" id="nextPage" type="button">Next</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="view arch" id="archView">
+      <div class="arch-page">
+        <h1>Architecture</h1>
+        <p class="sub" id="archSummary">The model chooses a tool and explains the returned values. The router executes every tool and injects the session tenant.</p>
+        <p class="arch-status" id="archStatus">Checking model server…</p>
+
+        <section class="arch-section">
+          <h2>System architecture</h2>
+          <div class="arch-diagram">
+            <svg viewBox="0 0 900 760" role="img" aria-labelledby="archDiagramTitle archDiagramDesc">
+              <title id="archDiagramTitle">SLM router system architecture</title>
+              <desc id="archDiagramDesc">Clients send requests to the router. The router talks to the model, then runs tools against live stores or mock backends.</desc>
+              <defs>
+                <marker id="arrowHead" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                  <path d="M0,0 L8,4 L0,8 Z" fill="#1d2430"></path>
+                </marker>
+              </defs>
+              <rect x="40" y="16" width="820" height="64" rx="12" fill="#fffdf8" stroke="#1d2430"></rect>
+              <text x="450" y="42" text-anchor="middle" font-size="16" font-weight="600" fill="#1d2430">Clients</text>
+              <text x="450" y="64" text-anchor="middle" font-size="13" fill="#5d6775">Tester UI :8501 · CLI · demo · tests</text>
+              <line x1="450" y1="80" x2="450" y2="112" stroke="#1d2430" marker-end="url(#arrowHead)"></line>
+              <text x="466" y="102" font-size="12" fill="#5d6775">message, session, tenant</text>
+
+              <rect x="40" y="116" width="560" height="84" rx="12" fill="#fffdf8" stroke="#1d2430"></rect>
+              <text x="320" y="146" text-anchor="middle" font-size="16" font-weight="600" fill="#1d2430">Router</text>
+              <text x="320" y="168" text-anchor="middle" font-size="13" fill="#5d6775">session · tool loop · inject tenant and session</text>
+              <text x="320" y="186" text-anchor="middle" font-size="13" fill="#5d6775">runs tools in Python · returns reply and trace</text>
+
+              <line x1="600" y1="148" x2="636" y2="148" stroke="#1d2430" marker-end="url(#arrowHead)"></line>
+              <line x1="636" y1="168" x2="600" y2="168" stroke="#1d2430" marker-end="url(#arrowHead)"></line>
+              <rect x="640" y="116" width="220" height="84" rx="12" fill="#e4f1f2" stroke="#0f5f6b"></rect>
+              <text x="750" y="146" text-anchor="middle" font-size="16" font-weight="600" fill="#1d2430">Model</text>
+              <text x="750" y="168" text-anchor="middle" font-size="13" fill="#5d6775">vLLM :8000 · router-slm</text>
+              <text x="750" y="186" text-anchor="middle" font-size="13" fill="#5d6775">chooses tool, writes reply</text>
+
+              <line x1="320" y1="200" x2="320" y2="232" stroke="#1d2430" marker-end="url(#arrowHead)"></line>
+              <text x="336" y="222" font-size="12" fill="#5d6775">run chosen tool</text>
+
+              <rect x="40" y="236" width="260" height="70" rx="10" fill="#dcefe3" stroke="#2d7a46"></rect>
+              <text x="170" y="264" text-anchor="middle" font-size="14" font-weight="600" fill="#1d2430">query_data</text>
+              <text x="170" y="286" text-anchor="middle" font-size="12" fill="#5d6775">live SQLite</text>
+              <rect x="320" y="236" width="260" height="70" rx="10" fill="#dcefe3" stroke="#2d7a46"></rect>
+              <text x="450" y="264" text-anchor="middle" font-size="14" font-weight="600" fill="#1d2430">list_metrics</text>
+              <text x="450" y="286" text-anchor="middle" font-size="12" fill="#5d6775">live catalog</text>
+              <rect x="600" y="236" width="260" height="70" rx="10" fill="#dcefe3" stroke="#2d7a46"></rect>
+              <text x="730" y="264" text-anchor="middle" font-size="14" font-weight="600" fill="#1d2430">get_metric</text>
+              <text x="730" y="286" text-anchor="middle" font-size="12" fill="#5d6775">live MetricFlow</text>
+
+              <rect x="40" y="322" width="260" height="70" rx="10" fill="#f8ead8" stroke="#8a4b12"></rect>
+              <text x="170" y="350" text-anchor="middle" font-size="14" font-weight="600" fill="#1d2430">forecast_revenue</text>
+              <text x="170" y="372" text-anchor="middle" font-size="12" fill="#5d6775">mock formula</text>
+              <rect x="320" y="322" width="260" height="70" rx="10" fill="#f8ead8" stroke="#8a4b12"></rect>
+              <text x="450" y="350" text-anchor="middle" font-size="14" font-weight="600" fill="#1d2430">simulate_price_change</text>
+              <text x="450" y="372" text-anchor="middle" font-size="12" fill="#5d6775">mock formula</text>
+              <rect x="600" y="322" width="260" height="70" rx="10" fill="#f8ead8" stroke="#8a4b12"></rect>
+              <text x="730" y="350" text-anchor="middle" font-size="14" font-weight="600" fill="#1d2430">transaction_agent</text>
+              <text x="730" y="372" text-anchor="middle" font-size="12" fill="#5d6775">mock quote agent</text>
+
+              <line x1="450" y1="392" x2="450" y2="428" stroke="#1d2430" marker-end="url(#arrowHead)"></line>
+              <text x="466" y="416" font-size="12" fill="#5d6775">tools read these backends</text>
+
+              <rect x="40" y="432" width="260" height="70" rx="10" fill="#fffdf8" stroke="#1d2430"></rect>
+              <text x="170" y="460" text-anchor="middle" font-size="14" font-weight="600" fill="#1d2430">usage.sqlite</text>
+              <text x="170" y="482" text-anchor="middle" font-size="12" fill="#5d6775">historical seats and revenue</text>
+              <rect x="320" y="432" width="260" height="70" rx="10" fill="#fffdf8" stroke="#1d2430"></rect>
+              <text x="450" y="460" text-anchor="middle" font-size="14" font-weight="600" fill="#1d2430">billing.duckdb</text>
+              <text x="450" y="482" text-anchor="middle" font-size="12" fill="#5d6775">metrics, tenant injected</text>
+              <rect x="600" y="432" width="260" height="70" rx="10" fill="#fffdf8" stroke="#1d2430"></rect>
+              <text x="730" y="460" text-anchor="middle" font-size="14" font-weight="600" fill="#1d2430">mock backends</text>
+              <text x="730" y="482" text-anchor="middle" font-size="12" fill="#5d6775">forecast, what-if, quote</text>
+
+              <rect x="40" y="528" width="820" height="208" rx="12" fill="#f7f3ea" stroke="#d9d1c3"></rect>
+              <text x="60" y="560" font-size="15" font-weight="600" fill="#1d2430">Quote handoff</text>
+              <rect x="60" y="580" width="180" height="56" rx="10" fill="#fffdf8" stroke="#1d2430"></rect>
+              <text x="150" y="614" text-anchor="middle" font-size="13" font-weight="600" fill="#1d2430">Router</text>
+              <line x1="240" y1="608" x2="292" y2="608" stroke="#1d2430" marker-end="url(#arrowHead)"></line>
+              <rect x="296" y="580" width="220" height="56" rx="10" fill="#f8ead8" stroke="#8a4b12"></rect>
+              <text x="406" y="604" text-anchor="middle" font-size="13" font-weight="600" fill="#1d2430">transaction_agent</text>
+              <text x="406" y="622" text-anchor="middle" font-size="12" fill="#5d6775">handoff</text>
+              <line x1="516" y1="608" x2="568" y2="608" stroke="#1d2430" marker-end="url(#arrowHead)"></line>
+              <rect x="572" y="580" width="260" height="56" rx="10" fill="#fffdf8" stroke="#1d2430"></rect>
+              <text x="702" y="604" text-anchor="middle" font-size="13" font-weight="600" fill="#1d2430">Mock quote agent</text>
+              <text x="702" y="622" text-anchor="middle" font-size="12" fill="#5d6775">asks fields, confirms write</text>
+              <text x="60" y="668" font-size="13" fill="#1d2430">Later messages stay with the quote agent until confirm, cancel, or a topic switch.</text>
+              <text x="60" y="692" font-size="13" fill="#1d2430">Cancel returns control to the main router. A confirmed quote returns Q-10042.</text>
+              <text x="60" y="716" font-size="13" fill="#1d2430">The model chooses the tool. The router executes it and injects the session tenant.</text>
+            </svg>
+          </div>
+          <div class="arch-legend">
+            <span><i class="arch-swatch model"></i>Model</span>
+            <span><i class="arch-swatch live"></i>Live tool</span>
+            <span><i class="arch-swatch mock"></i>Mock tool</span>
+          </div>
+        </section>
+
+        <section class="arch-section">
+          <h2>How tools attach to the model</h2>
+          <div class="arch-diagram">
+            <svg viewBox="0 0 900 430" role="img" aria-labelledby="flowDiagramTitle flowDiagramDesc">
+              <title id="flowDiagramTitle">Tool call flow between router and model</title>
+              <desc id="flowDiagramDesc">The router sends tool schemas to the model, runs the chosen tool, and sends the JSON result back so the model can write the reply.</desc>
+              <defs>
+                <marker id="arrowHead2" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                  <path d="M0,0 L8,4 L0,8 Z" fill="#1d2430"></path>
+                </marker>
+              </defs>
+              <rect x="30" y="20" width="130" height="48" rx="10" fill="#fffdf8" stroke="#1d2430"></rect>
+              <text x="95" y="50" text-anchor="middle" font-size="14" font-weight="600" fill="#1d2430">User</text>
+              <rect x="270" y="20" width="150" height="48" rx="10" fill="#fffdf8" stroke="#1d2430"></rect>
+              <text x="345" y="50" text-anchor="middle" font-size="14" font-weight="600" fill="#1d2430">Router</text>
+              <rect x="510" y="20" width="150" height="48" rx="10" fill="#e4f1f2" stroke="#0f5f6b"></rect>
+              <text x="585" y="50" text-anchor="middle" font-size="14" font-weight="600" fill="#1d2430">Model</text>
+              <rect x="740" y="20" width="130" height="48" rx="10" fill="#dcefe3" stroke="#2d7a46"></rect>
+              <text x="805" y="50" text-anchor="middle" font-size="14" font-weight="600" fill="#1d2430">Tool</text>
+
+              <line x1="95" y1="68" x2="95" y2="400" stroke="#d9d1c3"></line>
+              <line x1="345" y1="68" x2="345" y2="400" stroke="#d9d1c3"></line>
+              <line x1="585" y1="68" x2="585" y2="400" stroke="#d9d1c3"></line>
+              <line x1="805" y1="68" x2="805" y2="400" stroke="#d9d1c3"></line>
+
+              <line x1="95" y1="100" x2="337" y2="100" stroke="#1d2430" marker-end="url(#arrowHead2)"></line>
+              <text x="220" y="92" text-anchor="middle" font-size="12" fill="#1d2430">1. message + tenant</text>
+
+              <line x1="345" y1="140" x2="577" y2="140" stroke="#1d2430" marker-end="url(#arrowHead2)"></line>
+              <text x="465" y="132" text-anchor="middle" font-size="12" fill="#1d2430">2. prompt + tool schemas</text>
+
+              <line x1="585" y1="180" x2="353" y2="180" stroke="#1d2430" marker-end="url(#arrowHead2)"></line>
+              <text x="465" y="172" text-anchor="middle" font-size="12" fill="#1d2430">3. tool name + arguments</text>
+
+              <line x1="345" y1="220" x2="797" y2="220" stroke="#1d2430" marker-end="url(#arrowHead2)"></line>
+              <text x="575" y="212" text-anchor="middle" font-size="12" fill="#1d2430">4. router runs tool, injects tenant</text>
+
+              <line x1="805" y1="260" x2="353" y2="260" stroke="#1d2430" marker-end="url(#arrowHead2)"></line>
+              <text x="575" y="252" text-anchor="middle" font-size="12" fill="#1d2430">5. JSON result and definition</text>
+
+              <line x1="345" y1="300" x2="577" y2="300" stroke="#1d2430" marker-end="url(#arrowHead2)"></line>
+              <text x="465" y="292" text-anchor="middle" font-size="12" fill="#1d2430">6. tool result in conversation</text>
+
+              <line x1="585" y1="340" x2="353" y2="340" stroke="#1d2430" marker-end="url(#arrowHead2)"></line>
+              <text x="465" y="332" text-anchor="middle" font-size="12" fill="#1d2430">7. reply using returned values</text>
+
+              <line x1="345" y1="380" x2="103" y2="380" stroke="#1d2430" marker-end="url(#arrowHead2)"></line>
+              <text x="220" y="372" text-anchor="middle" font-size="12" fill="#1d2430">8. reply + operation trace</text>
+            </svg>
+          </div>
+          <ol class="arch-steps" id="archSteps"></ol>
+        </section>
+
+        <section class="arch-section">
+          <h2>System layers</h2>
+          <div class="arch-layers" id="archLayers"></div>
+        </section>
+
+        <section class="arch-section">
+          <h2>Tools</h2>
+          <div class="arch-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Tool</th>
+                  <th>Model chooses</th>
+                  <th>Router runs</th>
+                  <th>Backend</th>
+                  <th>Kind</th>
+                </tr>
+              </thead>
+              <tbody id="archTools"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="arch-section">
+          <h2>Supported flows</h2>
+          <div class="arch-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Flow</th>
+                  <th>Tool</th>
+                  <th>Expected behavior</th>
+                  <th>Example</th>
+                </tr>
+              </thead>
+              <tbody id="archFlows"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="arch-section">
+          <h2>Governed metrics</h2>
+          <div class="arch-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Metric</th>
+                  <th>Definition</th>
+                </tr>
+              </thead>
+              <tbody id="archMetrics"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="arch-section">
+          <h2>Session behavior</h2>
+          <div class="session-grid" id="archSession"></div>
+        </section>
+
+        <section class="arch-section">
+          <h2>Router rules</h2>
+          <ul class="arch-rules" id="archRules"></ul>
+        </section>
+
+        <section class="arch-section">
+          <h2>Model registry</h2>
+          <div class="arch-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Registry name</th>
+                  <th>Model</th>
+                  <th>Publisher</th>
+                  <th>Origin</th>
+                  <th>License</th>
+                </tr>
+              </thead>
+              <tbody id="archModels"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+  <script>
+    function newSessionId() {
+      if (window.crypto && typeof crypto.randomUUID === "function") {
+        return crypto.randomUUID();
+      }
+      const bytes = new Uint8Array(16);
+      if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(bytes);
+      else for (let i = 0; i < 16; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+      bytes[6] = (bytes[6] & 0x0f) | 0x40;
+      bytes[8] = (bytes[8] & 0x3f) | 0x80;
+      const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    }
+
+    const state = {
+      sessionId: newSessionId(),
+      tenantId: "tenant_a",
+      busy: false,
+      agentActive: false,
+      datastore: null,
+      storeId: "query",
+      table: "usage_monthly",
+      filters: {},
+      offset: 0,
+      limit: 50,
+      total: 0,
+    };
+
+    const transcript = document.getElementById("transcript");
+    const messageBox = document.getElementById("message");
+    const sendBtn = document.getElementById("send");
+    const tenantSelect = document.getElementById("tenant");
+
+    function setSessionLabel() {
+      const quote = state.agentActive ? " · quote active" : "";
+      document.getElementById("sessionLabel").textContent =
+        `Session ${state.sessionId.slice(0, 8)} · tenant ${state.tenantId}${quote}`;
+      document.getElementById("cancelQuote").hidden = !state.agentActive;
+      document.getElementById("quoteBanner").classList.toggle("active", state.agentActive);
+    }
+
+    function clearEmpty() {
+      const empty = transcript.querySelector(".empty");
+      if (empty) empty.remove();
+    }
+
+    function addBubble(kind, text, meta) {
+      clearEmpty();
+      const wrap = document.createElement("div");
+      wrap.className = "turn";
+      const bubble = document.createElement("div");
+      bubble.className = `bubble ${kind}`;
+      bubble.textContent = text;
+      wrap.appendChild(bubble);
+      if (meta) {
+        const metaEl = document.createElement("div");
+        metaEl.className = "meta";
+        metaEl.textContent = meta;
+        wrap.appendChild(metaEl);
+      }
+      transcript.appendChild(wrap);
+      transcript.scrollTop = transcript.scrollHeight;
+    }
+
+    function addOperationCard(operation) {
+      const card = document.createElement("div");
+      card.className = "opcard";
+      const title = document.createElement("strong");
+      const bits = [operation.step];
+      if (operation.name) bits.push(operation.name);
+      if (operation.mock === true) bits.push("mock");
+      if (operation.mock === false) bits.push("live");
+      title.textContent = bits.join(" · ");
+      card.appendChild(title);
+      const pre = document.createElement("pre");
+      const payload = { ...operation };
+      delete payload.step;
+      pre.textContent = JSON.stringify(payload, null, 2);
+      card.appendChild(pre);
+      transcript.appendChild(card);
+      transcript.scrollTop = transcript.scrollHeight;
+    }
+
+    function addToolCard(call) {
+      const card = document.createElement("div");
+      card.className = "toolcard";
+      const title = document.createElement("strong");
+      title.textContent = `Tool call: ${call.name}`;
+      card.appendChild(title);
+      const pre = document.createElement("pre");
+      pre.textContent = JSON.stringify({
+        arguments: call.arguments || {},
+        result: call.result || {},
+      }, null, 2);
+      card.appendChild(pre);
+      transcript.appendChild(card);
+      transcript.scrollTop = transcript.scrollHeight;
+    }
+
+    function showView(name) {
+      document.getElementById("testerView").classList.toggle("active", name === "tester");
+      document.getElementById("archView").classList.toggle("active", name === "arch");
+      document.getElementById("dataView").classList.toggle("active", name === "data");
+      document.getElementById("tabTester").classList.toggle("active", name === "tester");
+      document.getElementById("tabArch").classList.toggle("active", name === "arch");
+      document.getElementById("tabData").classList.toggle("active", name === "data");
+      if (name === "data" && !state.datastore) loadDatastore();
+    }
+
+    async function refreshStatus() {
+      const dot = document.getElementById("statusDot");
+      const text = document.getElementById("statusText");
+      try {
+        const response = await fetch("/api/status");
+        const data = await response.json();
+        if (data.ready) {
+          dot.classList.add("ready");
+          text.textContent = `${data.display_name} ready as ${data.served_model_name}`;
+        } else {
+          dot.classList.remove("ready");
+          text.textContent = "Model server is not reachable on port 8000";
+        }
+        const urls = data.urls || [];
+        document.getElementById("accessUrls").innerHTML = urls.length
+          ? `Open on ${urls.map((url) => `<a href="${url}">${url}</a>`).join(" · ")}`
+          : "Listening on all interfaces, port 8501";
+        const archStatus = document.getElementById("archStatus");
+        if (archStatus) {
+          archStatus.textContent = data.ready
+            ? `${data.display_name} is serving as ${data.served_model_name} on port 8000. Tester UI is on port ${data.listen_port}.`
+            : "Model server is not reachable on port 8000.";
+        }
+      } catch (err) {
+        dot.classList.remove("ready");
+        text.textContent = "UI could not check model status";
+      }
+    }
+
+    function renderFlows(flows) {
+      const root = document.getElementById("flows");
+      root.innerHTML = "";
+      for (const flow of flows) {
+        const card = document.createElement("section");
+        card.className = "flow";
+        card.innerHTML = `<h3>${flow.name}</h3><div class="tool">${flow.tool}</div><p>${flow.summary}</p>`;
+        const chips = document.createElement("div");
+        chips.className = "chips";
+        for (const suggestion of flow.suggestions) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "chip";
+          button.textContent = suggestion;
+          button.addEventListener("click", () => {
+            messageBox.value = suggestion;
+            messageBox.focus();
+          });
+          chips.appendChild(button);
+        }
+        card.appendChild(chips);
+        if (flow.sequence) {
+          const seq = document.createElement("button");
+          seq.type = "button";
+          seq.className = "seq";
+          seq.textContent = "Fill first step";
+          seq.addEventListener("click", () => {
+            messageBox.value = flow.suggestions[0];
+            messageBox.focus();
+          });
+          card.appendChild(seq);
+        }
+        root.appendChild(card);
+      }
+    }
+
+    function renderMetrics(metrics) {
+      const root = document.getElementById("metrics");
+      if (!metrics.length) {
+        root.textContent = "No metrics loaded.";
+        return;
+      }
+      root.innerHTML = metrics.map((metric) =>
+        `<div><strong>${metric.name}</strong> — ${metric.description}</div>`
+      ).join("");
+    }
+
+    async function loadCatalog() {
+      const response = await fetch("/api/catalog");
+      const data = await response.json();
+      state.tenantId = data.default_tenant_id || "tenant_a";
+      tenantSelect.innerHTML = (data.tenants || []).map((tenant) =>
+        `<option value="${tenant}">${tenant}</option>`
+      ).join("");
+      tenantSelect.value = state.tenantId;
+      renderFlows(data.flows || []);
+      renderMetrics(data.metrics || []);
+      renderOperations(data.operations || []);
+      renderArchitecture(data);
+      setSessionLabel();
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    function renderArchitecture(data) {
+      const architecture = data.architecture || {};
+      document.getElementById("archSummary").textContent = architecture.summary || "";
+      const layers = architecture.layers || [];
+      document.getElementById("archLayers").innerHTML = layers.map((layer, index) => {
+        const nodes = (layer.items || []).map((item) =>
+          `<div class="arch-node"><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.detail)}</span></div>`
+        ).join("");
+        const arrow = index < layers.length - 1 ? '<div class="arch-arrow">↓</div>' : "";
+        return `<div class="arch-layer"><h3>${escapeHtml(layer.name)}</h3><div class="arch-nodes">${nodes}</div></div>${arrow}`;
+      }).join("");
+      document.getElementById("archSteps").innerHTML = (architecture.integration_steps || [])
+        .map((step) => `<li>${escapeHtml(step)}</li>`)
+        .join("");
+      document.getElementById("archTools").innerHTML = (data.operations || []).map((operation) => {
+        const kind = operation.mock ? "mock" : "live";
+        return `<tr>
+          <td><strong>${escapeHtml(operation.name)}</strong></td>
+          <td>${escapeHtml(operation.model_chooses || "")}</td>
+          <td>${escapeHtml(operation.router_runs || "")}</td>
+          <td>${escapeHtml(operation.backend || "")}</td>
+          <td class="${operation.mock ? "kind-mock" : "kind-live"}">${kind}</td>
+        </tr>`;
+      }).join("");
+      document.getElementById("archFlows").innerHTML = (data.flows || []).map((flow) =>
+        `<tr>
+          <td><strong>${escapeHtml(flow.name)}</strong></td>
+          <td>${escapeHtml(flow.tool)}</td>
+          <td>${escapeHtml(flow.summary)}</td>
+          <td>${escapeHtml((flow.suggestions || [])[0] || "")}</td>
+        </tr>`
+      ).join("");
+      document.getElementById("archMetrics").innerHTML = (data.metrics || []).map((metric) =>
+        `<tr>
+          <td><strong>${escapeHtml(metric.name)}</strong></td>
+          <td>${escapeHtml(metric.description || "")}</td>
+        </tr>`
+      ).join("");
+      document.getElementById("archSession").innerHTML = (architecture.session || []).map((item) =>
+        `<section class="card"><h3>${escapeHtml(item.name)}</h3><p>${escapeHtml(item.detail)}</p></section>`
+      ).join("");
+      document.getElementById("archRules").innerHTML = (architecture.rules || [])
+        .map((rule) => `<li>${escapeHtml(rule)}</li>`)
+        .join("");
+      document.getElementById("archModels").innerHTML = (data.models || []).map((model) =>
+        `<tr>
+          <td><strong>${escapeHtml(model.name)}</strong></td>
+          <td>${escapeHtml(model.display_name)}<br>${escapeHtml(model.hf_id)}</td>
+          <td>${escapeHtml(model.publisher)}</td>
+          <td>${escapeHtml(model.origin)}</td>
+          <td>${escapeHtml(model.license)}</td>
+        </tr>`
+      ).join("");
+    }
+
+    function renderOperations(operations) {
+      const root = document.getElementById("operations");
+      if (!operations.length) {
+        root.textContent = "No operations loaded.";
+        return;
+      }
+      root.innerHTML = operations.map((operation) => {
+        const kind = operation.mock ? "mock" : "live";
+        return `<div><strong>${operation.name}</strong> · ${kind}<br>${operation.backend}. ${operation.detail}</div>`;
+      }).join("");
+    }
+
+    function applyChatResult(data) {
+      state.agentActive = Boolean(data.agent_active);
+      setSessionLabel();
+      for (const operation of data.operations || []) addOperationCard(operation);
+      if (!(data.operations || []).length) {
+        for (const call of data.tool_calls || []) addToolCard(call);
+      }
+      const bits = [];
+      if (data.latency_ms != null) bits.push(`${data.latency_ms} ms`);
+      if (data.agent_active) bits.push("quote session active");
+      if (data.agent_status) bits.push(data.agent_status);
+      if (!(data.tool_calls || []).length) bits.push("no tool call");
+      addBubble("assistant", data.reply || "(empty reply)", bits.join(" · "));
+    }
+
+    async function sendMessage(text) {
+      if (state.busy) return;
+      const message = text.trim();
+      if (!message) return;
+      state.busy = true;
+      sendBtn.disabled = true;
+      addBubble("user", message, `tenant ${state.tenantId}`);
+      messageBox.value = "";
+      try {
+        const response = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message,
+            session_id: state.sessionId,
+            tenant_id: state.tenantId,
+          }),
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          addBubble("assistant error", data.detail || "Request failed.");
+          return;
+        }
+        applyChatResult(data);
+      } catch (err) {
+        addBubble("assistant error", String(err));
+      } finally {
+        state.busy = false;
+        sendBtn.disabled = false;
+        messageBox.focus();
+      }
+    }
+
+    function currentStore() {
+      return (state.datastore?.stores || []).find((store) => store.id === state.storeId);
+    }
+
+    function currentTable() {
+      return (currentStore()?.tables || []).find((table) => table.name === state.table);
+    }
+
+    function optionList(values, selected, blankLabel) {
+      const items = [`<option value="">${blankLabel}</option>`];
+      for (const value of values) {
+        const selectedAttr = value === selected ? " selected" : "";
+        items.push(`<option value="${value}"${selectedAttr}>${value}</option>`);
+      }
+      return items.join("");
+    }
+
+    function renderStoreCards() {
+      const root = document.getElementById("storeCards");
+      root.innerHTML = "";
+      for (const store of state.datastore.stores) {
+        const card = document.createElement("section");
+        card.className = "card";
+        card.innerHTML = `<h3>${store.name}</h3><div class="tool">${store.used_by}</div><p>${store.summary}</p><p>${store.engine} · latest ${store.latest} · last quarter ${store.last_quarter.start} to ${store.last_quarter.end}</p>`;
+        const chips = document.createElement("div");
+        chips.className = "chips";
+        for (const table of store.tables) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "chip";
+          button.textContent = `${table.name} · ${table.row_count.toLocaleString()} rows`;
+          button.addEventListener("click", () => {
+            state.storeId = store.id;
+            state.table = table.name;
+            state.filters = {};
+            state.offset = 0;
+            renderFilters();
+            loadRows();
+          });
+          chips.appendChild(button);
+        }
+        card.appendChild(chips);
+        root.appendChild(card);
+      }
+    }
+
+    function renderPresets() {
+      const root = document.getElementById("presetChips");
+      root.innerHTML = "";
+      for (const preset of state.datastore.presets) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "chip";
+        button.textContent = preset.label;
+        button.addEventListener("click", () => {
+          state.storeId = preset.store;
+          state.table = preset.table;
+          state.filters = { ...preset.filters };
+          state.offset = 0;
+          state.note = preset.note;
+          renderFilters();
+          loadRows();
+        });
+        root.appendChild(button);
+      }
+    }
+
+    function renderFilters() {
+      const store = currentStore();
+      const table = currentTable();
+      const bar = document.getElementById("filterBar");
+      document.getElementById("dataTitle").textContent = `${store.name} · ${table.name}`;
+      document.getElementById("dataSubtitle").textContent = store.summary;
+      const dims = store.dimensions || {};
+      const fields = [];
+      const addSelect = (key, label, values) => {
+        fields.push(`<label>${label}<select data-filter="${key}">${optionList(values, state.filters[key] || "", "Any")}</select></label>`);
+      };
+      if (table.filters.includes("tier")) addSelect("tier", "Tier", dims.tiers || []);
+      if (table.filters.includes("region")) addSelect("region", "Region", dims.regions || []);
+      if (table.filters.includes("month")) addSelect("month", "Month", dims.months || []);
+      if (table.filters.includes("tenant_id")) addSelect("tenant_id", "Tenant", dims.tenants || []);
+      if (table.filters.includes("customer_id")) {
+        const customers = (dims.customers || [])
+          .filter((row) => !state.filters.tenant_id || row.tenant_id === state.filters.tenant_id)
+          .map((row) => row.customer_id);
+        addSelect("customer_id", "Customer", customers);
+      }
+      if (table.filters.includes("plan")) addSelect("plan", "Plan", dims.plans || []);
+      if (table.filters.includes("event_type")) addSelect("event_type", "Event type", dims.event_types || []);
+      if (table.filters.includes("start_month") || table.filters.includes("start_date") || table.filters.includes("end_date")) {
+        fields.push(`<label>Relative<select data-filter="relative">${optionList(["last_month", "last_quarter"], state.filters.relative || "", "Custom")}</select></label>`);
+      }
+      if (table.filters.includes("start_month")) {
+        fields.push(`<label>Start month<input data-filter="start_month" type="date" value="${state.filters.start_month || ""}"></label>`);
+        fields.push(`<label>End month<input data-filter="end_month" type="date" value="${state.filters.end_month || ""}"></label>`);
+      }
+      if (table.filters.includes("start_date")) {
+        fields.push(`<label>Start date<input data-filter="start_date" type="date" value="${state.filters.start_date || ""}"></label>`);
+        fields.push(`<label>End date<input data-filter="end_date" type="date" value="${state.filters.end_date || ""}"></label>`);
+      }
+      fields.push(`<button class="ghost" id="applyFilters" type="button">Apply filters</button>`);
+      bar.innerHTML = fields.join("");
+      document.getElementById("applyFilters").addEventListener("click", () => {
+        const next = {};
+        for (const el of bar.querySelectorAll("[data-filter]")) {
+          if (el.value) next[el.dataset.filter] = el.value;
+        }
+        state.filters = next;
+        state.offset = 0;
+        state.note = "";
+        loadRows();
+      });
+    }
+
+    function formatValue(value) {
+      if (value == null) return "";
+      if (typeof value === "number") return Number.isInteger(value) ? value.toLocaleString() : value.toLocaleString(undefined, { maximumFractionDigits: 4 });
+      return String(value);
+    }
+
+    async function loadRows() {
+      const params = new URLSearchParams({
+        store: state.storeId,
+        table: state.table,
+        limit: String(state.limit),
+        offset: String(state.offset),
+      });
+      for (const [key, value] of Object.entries(state.filters)) {
+        if (value) params.set(key, value);
+      }
+      const response = await fetch(`/api/datastore/rows?${params}`);
+      const data = await response.json();
+      if (!response.ok) {
+        document.getElementById("dataBody").innerHTML = `<tr><td>${data.detail || "Query failed"}</td></tr>`;
+        return;
+      }
+      state.total = data.total;
+      const note = document.getElementById("dataNote");
+      if (state.note) {
+        note.hidden = false;
+        note.textContent = state.note;
+      } else if (data.relative) {
+        note.hidden = false;
+        note.textContent = `Relative range ${data.relative.relative}: ${data.relative.start} to ${data.relative.end}`;
+      } else {
+        note.hidden = true;
+      }
+      const summaries = document.getElementById("summaries");
+      summaries.innerHTML = Object.entries(data.summary || {}).map(([key, value]) =>
+        `<div class="stat"><strong>${formatValue(value)}</strong><span>${key.replaceAll("_", " ")}</span></div>`
+      ).join("");
+      document.getElementById("dataHead").innerHTML = `<tr>${data.columns.map((column) => `<th>${column}</th>`).join("")}</tr>`;
+      document.getElementById("dataBody").innerHTML = (data.rows || []).map((row) =>
+        `<tr>${data.columns.map((column) => `<td>${formatValue(row[column])}</td>`).join("")}</tr>`
+      ).join("") || `<tr><td colspan="${data.columns.length}">No rows match these filters.</td></tr>`;
+      const start = data.total ? data.offset + 1 : 0;
+      const end = Math.min(data.offset + data.rows.length, data.total);
+      document.getElementById("pageLabel").textContent = `${start}-${end} of ${data.total.toLocaleString()}`;
+      document.getElementById("prevPage").disabled = data.offset <= 0;
+      document.getElementById("nextPage").disabled = data.offset + data.limit >= data.total;
+    }
+
+    async function loadDatastore() {
+      const response = await fetch("/api/datastore");
+      state.datastore = await response.json();
+      renderStoreCards();
+      renderPresets();
+      renderFilters();
+      await loadRows();
+    }
+
+    document.getElementById("composer").addEventListener("submit", (event) => {
+      event.preventDefault();
+      sendMessage(messageBox.value);
+    });
+    messageBox.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        sendMessage(messageBox.value);
+      }
+    });
+    tenantSelect.addEventListener("change", async () => {
+      state.tenantId = tenantSelect.value;
+      await fetch("/api/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: state.sessionId }),
+      });
+      state.sessionId = newSessionId();
+      state.agentActive = false;
+      transcript.innerHTML = `<div class="empty">Tenant switched to ${state.tenantId}. New session started.</div>`;
+      setSessionLabel();
+    });
+    async function cancelQuote() {
+      if (state.busy) return;
+      state.busy = true;
+      sendBtn.disabled = true;
+      addBubble("user", "cancel", `tenant ${state.tenantId}`);
+      try {
+        const response = await fetch("/api/cancel", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            session_id: state.sessionId,
+            tenant_id: state.tenantId,
+          }),
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          addBubble("assistant error", data.detail || "Cancel failed.");
+          return;
+        }
+        applyChatResult(data);
+      } catch (err) {
+        addBubble("assistant error", String(err));
+      } finally {
+        state.busy = false;
+        sendBtn.disabled = false;
+        messageBox.focus();
+      }
+    }
+    document.getElementById("cancelQuote").addEventListener("click", cancelQuote);
+    document.getElementById("cancelQuoteBanner").addEventListener("click", cancelQuote);
+    document.getElementById("newSession").addEventListener("click", async () => {
+      await fetch("/api/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: state.sessionId }),
+      });
+      state.sessionId = newSessionId();
+      state.agentActive = false;
+      transcript.innerHTML = '<div class="empty">New session started. Pick a suggested input or type your own.</div>';
+      setSessionLabel();
+    });
+    document.getElementById("tabTester").addEventListener("click", () => showView("tester"));
+    document.getElementById("tabArch").addEventListener("click", () => showView("arch"));
+    document.getElementById("tabData").addEventListener("click", () => showView("data"));
+    document.getElementById("prevPage").addEventListener("click", () => {
+      state.offset = Math.max(0, state.offset - state.limit);
+      loadRows();
+    });
+    document.getElementById("nextPage").addEventListener("click", () => {
+      state.offset += state.limit;
+      loadRows();
+    });
+
+    loadCatalog();
+    refreshStatus();
+    setInterval(refreshStatus, 10000);
+  </script>
+</body>
+</html>

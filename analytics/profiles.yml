@@ -1,0 +1,8 @@
+usage_billing:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('BILLING_DB', '../data/billing.duckdb') }}"
+      schema: main
+      threads: 1

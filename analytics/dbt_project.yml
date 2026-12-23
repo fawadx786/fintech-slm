@@ -1,0 +1,13 @@
+name: usage_billing
+version: "1.0.0"
+config-version: 2
+profile: usage_billing
+model-paths: ["models"]
+target-path: target
+clean-targets: ["target", "dbt_packages"]
+models:
+  usage_billing:
+    staging:
+      +materialized: view
+    marts:
+      +materialized: table

@@ -1,0 +1,6 @@
+sources:
+  - name: billing
+    schema: main
+    tables:
+      - name: raw_usage_events
+      - name: rate_card

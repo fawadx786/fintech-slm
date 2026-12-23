@@ -1,0 +1,5 @@
+# Separate dbt/MetricFlow environment (.venv-dbt).
+# Keep this isolated from vLLM; the two dependency sets conflict.
+dbt-core==1.12.8
+dbt-duckdb==1.12.0
+dbt-metricflow==0.16.0

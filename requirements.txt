@@ -1,0 +1,14 @@
+# Application and serving environment (.venv).
+# Versions below are the ones used for the L4 prototype.
+openai==3.74.1
+huggingface_hub==2.8.0
+pydantic==2.14.4
+httpx==0.29.0
+pytest==9.2.0
+rich==15.0.0
+duckdb==2.0.1
+PyYAML==6.0.5
+numpy==2.4.6
+vllm==0.35.0
+fastapi==0.136.3
+uvicorn==0.58.0
