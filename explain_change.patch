@@ -1,0 +1,279 @@
+diff --git a/demo_explain.py b/demo_explain.py
+new file mode 100644
+index 0000000..b4219df
+--- /dev/null
++++ b/demo_explain.py
+@@ -0,0 +1,53 @@
++"""Demo for explain_change.
++
++python demo_explain.py             real LLM picks the tool (any OpenAI-compatible endpoint)
++python demo_explain.py --offline   no LLM: tool calls are scripted, to check the plumbing
++"""
++
++from __future__ import annotations
++
++import json
++import sys
++from types import SimpleNamespace
++
++from router import router
++
++SCRIPT = [
++    ("Why did our usage jump in June 2026?",
++     {"metric": "billable_units", "current_period": "2026-06", "break_down_by": "customer"}),
++    ("What drove the change in Acme's bill in July 2026?",
++     {"metric": "billable_amount", "current_period": "2026-07", "break_down_by": "event_type",
++      "filters": {"customer": "Acme"}}),
++]
++
++
++def _stub(arguments):
++    """Stands in for the LLM: first turn calls the tool, second turn replies."""
++    def chat(messages, tools=None):
++        if messages[-1]["role"] == "tool":
++            message = SimpleNamespace(content="[offline: no LLM wrote a summary]", tool_calls=None)
++        else:
++            call = SimpleNamespace(id="c1", function=SimpleNamespace(
++                name="explain_change", arguments=json.dumps(arguments)))
++            message = SimpleNamespace(content="", tool_calls=[call])
++        return SimpleNamespace(choices=[SimpleNamespace(message=message)])
++    return chat
++
++
++def main() -> None:
++    offline = "--offline" in sys.argv
++    if offline:
++        print("OFFLINE MODE: tool choice is scripted, not made by a model.")
++    for index, (question, arguments) in enumerate(SCRIPT):
++        if offline:
++            router._chat = _stub(arguments)
++        result = router.handle_user_message(question, session_id=f"explain-{index}", tenant_id="tenant_a")
++        print(f"\nQ: {question}")
++        for call in result["tool_calls"]:
++            print(f"Tool: {call['name']} {json.dumps(call['arguments'])}")
++            print(json.dumps(call["result"], indent=2))
++        print(f"Reply: {result['reply']}")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/router/explain_tool.py b/router/explain_tool.py
+new file mode 100644
+index 0000000..6866923
+--- /dev/null
++++ b/router/explain_tool.py
+@@ -0,0 +1,128 @@
++"""explain_change: why did a governed metric move between two periods?
++
++The model picks the metric, period and dimension. All numbers come from
++get_metric, and all arithmetic happens here, never in the model.
++"""
++
++from __future__ import annotations
++
++from datetime import date, timedelta
++from typing import Any
++
++from router.semantic_tool import get_metric, resolve_time_range
++
++# Only additive metrics: their group rows sum to the total.
++METRICS = ("billable_amount", "billable_units")
++DIMENSIONS = ("customer", "agent", "event_type", "plan")
++
++EXPLAIN_SCHEMA = {
++    "type": "function",
++    "function": {
++        "name": "explain_change",
++        "description": (
++            "Explain why billed dollars or units went up or down between two periods, "
++            "ranked by what drove the change. Use for 'why' questions and period comparisons."
++        ),
++        "parameters": {
++            "type": "object",
++            "properties": {
++                "metric": {"type": "string", "enum": list(METRICS)},
++                "current_period": {
++                    "type": "string",
++                    "description": "last_month, last_quarter, YYYY-MM, or 'YYYY-MM-DD to YYYY-MM-DD'.",
++                },
++                "previous_period": {
++                    "type": "string",
++                    "description": "Optional. Defaults to the period just before current_period.",
++                },
++                "break_down_by": {"type": "string", "enum": list(DIMENSIONS)},
++                "filters": {"type": "object", "description": "Optional: customer, agent, plan, event_type."},
++            },
++            "required": ["metric", "current_period", "break_down_by"],
++        },
++    },
++}
++
++
++def _previous(start: date, end: date) -> dict[str, str]:
++    """Whole calendar months compare with whole months; otherwise equal day counts."""
++    prev_end = start - timedelta(days=1)
++    if start.day == 1 and (end + timedelta(days=1)).day == 1:
++        months = (end.year - start.year) * 12 + end.month - start.month + 1
++        index = start.year * 12 + start.month - 1 - months
++        prev_start = date(index // 12, index % 12 + 1, 1)
++    else:
++        prev_start = prev_end - (end - start)
++    return {"start": prev_start.isoformat(), "end": prev_end.isoformat()}
++
++
++def explain_change(
++    metric: str,
++    current_period: str | dict[str, str],
++    break_down_by: str,
++    previous_period: str | dict[str, str] | None = None,
++    filters: dict[str, Any] | None = None,
++    top_n: int = 5,
++    tenant_id: str | None = None,
++) -> dict[str, Any]:
++    if metric not in METRICS:
++        return {"error": f"metric must be one of {list(METRICS)}"}
++    if break_down_by not in DIMENSIONS:
++        return {"error": f"break_down_by must be one of {list(DIMENSIONS)}"}
++    try:
++        current = resolve_time_range(current_period)
++        previous = (
++            resolve_time_range(previous_period)
++            if previous_period
++            else _previous(date.fromisoformat(current["start"]), date.fromisoformat(current["end"]))
++        )
++    except ValueError as exc:
++        return {"error": str(exc)}
++
++    totals: list[dict[str, float]] = []
++    definition = ""
++    for period in (current, previous):
++        result = get_metric(
++            metric=metric,
++            time_range={"start": period["start"], "end": period["end"]},
++            group_by=[break_down_by],
++            filters=filters,
++            limit=1000,
++            tenant_id=tenant_id,
++        )
++        if "error" in result:
++            return result
++        if result["row_count"] >= 1000:
++            return {"error": "Too many groups to compare safely. Add a filter."}
++        definition = result["definition"]
++        totals.append({row[break_down_by]: float(row["value"]) for row in result["rows"]})
++
++    now, before = totals
++    total_now, total_before = sum(now.values()), sum(before.values())
++    delta = total_now - total_before
++    drivers = []
++    for name in set(now) | set(before):
++        change = now.get(name, 0.0) - before.get(name, 0.0)
++        drivers.append(
++            {
++                break_down_by: name,
++                "previous": round(before.get(name, 0.0), 2),
++                "current": round(now.get(name, 0.0), 2),
++                "change": round(change, 2),
++                "share_of_total_change_pct": round(change / delta * 100, 1) if delta else None,
++            }
++        )
++    drivers.sort(key=lambda row: (-abs(row["change"]), row[break_down_by]))
++    return {
++        "metric": metric,
++        "definition": definition,
++        "current_period": {"start": current["start"], "end": current["end"]},
++        "previous_period": {"start": previous["start"], "end": previous["end"]},
++        "total_current": round(total_now, 2),
++        "total_previous": round(total_before, 2),
++        "total_change": round(delta, 2),
++        "total_change_pct": round(delta / total_before * 100, 1) if total_before else None,
++        "drivers": drivers[:top_n],
++        "other_drivers": max(len(drivers) - top_n, 0),
++        "tenant_id": tenant_id,
++    }
+diff --git a/router/router.py b/router/router.py
+index d68b37f..c0cdd79 100644
+--- a/router/router.py
++++ b/router/router.py
+@@ -22,6 +22,7 @@ from config import (
+     VLLM_BASE_URL,
+     BILLING_DB,
+ )
++from router.explain_tool import EXPLAIN_SCHEMA, explain_change
+ from router.semantic_tool import get_metric, list_metrics, metric_tool_schemas
+ from router.tools import (
+     FORECAST_SCHEMA,
+@@ -46,6 +47,7 @@ Rules:
+ - For usage, billing, or agent questions, call get_metric. Never answer those numbers from memory and never compute them.
+ - If a usage question could mean more than one metric, for example units versus dollars, ask which one before calling get_metric.
+ - If no metric matches, say that metric is not available and list the closest available ones. Never invent a definition. Headcount and satisfaction are not active_agents.
++- For why a billed amount or usage changed, or to compare two periods, call explain_change. If the user does not say what to break it down by, use customer, or event_type when one customer is named.
+ - Never write SQL.
+ - For forecasts, call forecast_revenue. For price what-ifs, call simulate_price_change.
+ - For transactions such as creating a quote, call transaction_agent with the user's words. Do not collect quote fields yourself. The agent asks follow-ups and asks for confirmation.
+@@ -80,6 +82,14 @@ OPERATIONS = {
+         "model_chooses": "metric, time range, group_by, and filters",
+         "router_runs": "MetricFlow query with the session tenant injected",
+     },
++    "explain_change": {
++        "kind": "semantic",
++        "mock": False,
++        "backend": "governed metric, run for two periods",
++        "detail": "Ranks what drove a change. All arithmetic is done in code.",
++        "model_chooses": "metric, periods, breakdown dimension, filters",
++        "router_runs": "two governed queries with the session tenant injected, then the differences",
++    },
+     "forecast_revenue": {
+         "kind": "mock_model",
+         "mock": True,
+@@ -264,6 +274,7 @@ def tool_schemas() -> list[dict[str, Any]]:
+     return [
+         QUERY_DATA_SCHEMA,
+         *metric_tool_schemas(),
++        EXPLAIN_SCHEMA,
+         FORECAST_SCHEMA,
+         SIMULATE_SCHEMA,
+         TRANSACTION_SCHEMA,
+@@ -332,6 +343,13 @@ def _execute_tool(session: SessionState, name: str, arguments: dict[str, Any]) -
+         arguments.pop("tenant_id", None)
+         arguments.pop("tenant", None)
+         return get_metric(tenant_id=session.tenant_id, **arguments)
++    if name == "explain_change":
++        arguments.pop("tenant_id", None)
++        arguments.pop("tenant", None)
++        try:
++            return explain_change(tenant_id=session.tenant_id, **arguments)
++        except TypeError as exc:
++            return {"error": str(exc)}
+     if name == "transaction_agent":
+         arguments["session_id"] = session.session_id
+         arguments.setdefault(
+diff --git a/tests/test_explain.py b/tests/test_explain.py
+new file mode 100644
+index 0000000..91b1593
+--- /dev/null
++++ b/tests/test_explain.py
+@@ -0,0 +1,23 @@
++from router.explain_tool import explain_change
++from router.semantic_tool import get_metric
++
++
++def _run(**extra):
++    return explain_change("billable_units", "2026-06", "customer", tenant_id="tenant_a", **extra)
++
++
++def test_totals_match_governed_metric():
++    out = _run()
++    june = get_metric("billable_units", "2026-06", tenant_id="tenant_a")["rows"][0]["value"]
++    assert out["total_current"] == june
++    assert out["previous_period"] == {"start": "2026-05-01", "end": "2026-05-31"}
++    assert out["total_change"] == out["total_current"] - out["total_previous"]
++
++
++def test_tenant_isolation():
++    out = _run(filters={"customer": "BetaOnly"})
++    assert out["total_current"] == 0 and out["drivers"] == []
++
++
++def test_rejects_non_additive_metric():
++    assert "error" in explain_change("active_agents", "2026-06", "customer", tenant_id="tenant_a")
