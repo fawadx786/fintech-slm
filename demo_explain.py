@@ -46,6 +46,9 @@ def main() -> None:
         for call in result["tool_calls"]:
             print(f"Tool: {call['name']} {json.dumps(call['arguments'])}")
             print(json.dumps(call["result"], indent=2))
+        for c in result["tool_calls"]:
+            if "total_change" in c["result"]:
+                print("Verified by code: total change", format(c["result"]["total_change"], ",.2f"), "| percent", c["result"]["total_change_pct"])
         print(f"Reply: {result['reply']}")
 
 
