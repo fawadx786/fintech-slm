@@ -22,6 +22,7 @@ from config import (
     VLLM_BASE_URL,
     BILLING_DB,
 )
+from router.explain_tool import EXPLAIN_SCHEMA, explain_change
 from router.semantic_tool import get_metric, list_metrics, metric_tool_schemas
 from router.tools import (
     FORECAST_SCHEMA,
@@ -46,6 +47,7 @@ Rules:
 - For usage, billing, or agent questions, call get_metric. Never answer those numbers from memory and never compute them.
 - If a usage question could mean more than one metric, for example units versus dollars, ask which one before calling get_metric.
 - If no metric matches, say that metric is not available and list the closest available ones. Never invent a definition. Headcount and satisfaction are not active_agents.
+- For why a billed amount or usage changed, or to compare two periods, call explain_change. If the user does not say what to break it down by, use customer, or event_type when one customer is named.
 - Never write SQL.
 - For forecasts, call forecast_revenue. For price what-ifs, call simulate_price_change.
 - For transactions such as creating a quote, call transaction_agent with the user's words. Do not collect quote fields yourself. The agent asks follow-ups and asks for confirmation.
@@ -79,6 +81,14 @@ OPERATIONS = {
         "detail": "Runs the governed metric for the session tenant. The model does not write SQL.",
         "model_chooses": "metric, time range, group_by, and filters",
         "router_runs": "MetricFlow query with the session tenant injected",
+    },
+    "explain_change": {
+        "kind": "semantic",
+        "mock": False,
+        "backend": "governed metric, run for two periods",
+        "detail": "Ranks what drove a change. All arithmetic is done in code.",
+        "model_chooses": "metric, periods, breakdown dimension, filters",
+        "router_runs": "two governed queries with the session tenant injected, then the differences",
     },
     "forecast_revenue": {
         "kind": "mock_model",
@@ -264,6 +274,7 @@ def tool_schemas() -> list[dict[str, Any]]:
     return [
         QUERY_DATA_SCHEMA,
         *metric_tool_schemas(),
+        EXPLAIN_SCHEMA,
         FORECAST_SCHEMA,
         SIMULATE_SCHEMA,
         TRANSACTION_SCHEMA,
@@ -332,6 +343,13 @@ def _execute_tool(session: SessionState, name: str, arguments: dict[str, Any]) -
         arguments.pop("tenant_id", None)
         arguments.pop("tenant", None)
         return get_metric(tenant_id=session.tenant_id, **arguments)
+    if name == "explain_change":
+        arguments.pop("tenant_id", None)
+        arguments.pop("tenant", None)
+        try:
+            return explain_change(tenant_id=session.tenant_id, **arguments)
+        except TypeError as exc:
+            return {"error": str(exc)}
     if name == "transaction_agent":
         arguments["session_id"] = session.session_id
         arguments.setdefault(
